@@ -238,7 +238,13 @@
         // ================= HÀM XỬ LÝ CHUỖI VÀ NGÀY THÁNG =================
         function normalizeStr(str) {
             if (str === undefined || str === null) return "";
-            return String(str).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s/g, '');
+            return String(str)
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .toLowerCase()
+                .replace(/&/g, "va")
+                .replace(/[^a-z0-9]/g, "")
+                .replace(/y/g, "i");
         }
 
         function getFuzzyValue(row, ...possibleKeys) {
@@ -538,13 +544,16 @@
                     
                     let count = 0;
                     jsonData.forEach(row => {
-                        let maSAP = getFuzzyValue(row, 'mã sap', 'sap');
+                        let maSAP = getFuzzyValue(row, 'mã sap', 'sap', 'mã tài xế', 'mã nhân viên', 'mã nv');
                         let to = getFuzzyValue(row, 'tổ', 'to'); 
+                        let doi = getFuzzyValue(row, 'đội', 'doi');
                         
                         if (maSAP) {
                             let teamName = "Chưa phân tổ";
                             let strTo = to ? String(to).trim() : "";
-                            if (strTo !== "") teamName = strTo; 
+                            let strDoi = doi ? String(doi).trim() : "";
+                            if (strTo !== "") teamName = strTo;
+                            else if (strDoi !== "") teamName = strDoi;
                             driverTeamMap[String(maSAP).trim()] = teamName;
                             count++;
                         }
@@ -575,6 +584,7 @@
             
             const totalFiles = input.files.length;
             let filesProcessedCount = 0; 
+            let totalRowsReadOverall = 0;
             
             let originalText = "Tải Lên";
             if(btn) {
@@ -603,17 +613,18 @@
                             let rawDate = getFuzzyValue(row, 'ngày phân công', 'ngày', 'date', 'ngay') || fallbackDate;
                             let shortDate = formatShortDate(rawDate);
                             
-                            let maTX = getFuzzyValue(row, 'mã tài xế', 'mã nhân viên', 'mataixe');
+                            let maTX = getFuzzyValue(row, 'mã sap', 'mã tài xế', 'mã nhân viên', 'mã nv', 'sap', 'mataixe', 'masap', 'manv');
                             if (!maTX || String(maTX).trim() === "undefined" || String(maTX).trim() === "") return;
 
-                            let tenTX = getFuzzyValue(row, 'tên tài xế', 'họ tên', 'tentaixe');
-                            let dSo = parseNumber(getFuzzyValue(row, 'doanh số', 'doanh thu', 'doanhso'));
+                            let tenTX = getFuzzyValue(row, 'tên tài xế', 'họ & tên', 'họ và tên', 'họ tên', 'tentaixe', 'hoten');
+                            let dSo = parseNumber(getFuzzyValue(row, 'doanh số', 'doanh thu', 'tổng giá trị cuốc xe', 'doanhso', 'doanhthu'));
                             
-                            let maCongRaw = getFuzzyValue(row, 'hệ thống chấm công', 'mã công', 'chấm công', 'macong');
-                            let congChinh = parseNumber(getFuzzyValue(row, 'công chính', 'số công chuẩn', 'congchinh'));
-                            let tyLeNhan = parseNumber(getFuzzyValue(row, 'tỷ lệ nhận chuyến', 'tỷ lệ nhận', 'tylenhanchuyen', 'tylenhan'));
-                            let tyLeHoanThanh = parseNumber(getFuzzyValue(row, 'tỷ lệ hoàn thành', 'tylehoanthanh'));
-                            let rawHuy = getFuzzyValue(row, 'tỷ lệ hủy chuyến', 'tỷ lệ huỷ chuyến', 'tỷ lệ hủy đơn', 'tỷ lệ huỷ đơn', 'tỷ lệ hủy', 'tỷ lệ huỷ', 'tylehuychuyen', 'tylehuy');
+                            let maCongRaw = getFuzzyValue(row, 'hệ thống chấm công', 'vận hành chấm công', 'tên chấm công', 'mã công', 'chấm công', 'macong');
+                            let congChinh = parseNumber(getFuzzyValue(row, 'công chính', 'số công chuẩn', 'congchinh', 'socongchuan'));
+                            let tyLeNhan = parseNumber(getFuzzyValue(row, 'tỷ lệ nhận chuyến', 'tỉ lệ nhận chuyến', 'tỷ lệ nhận', 'tỉ lệ nhận', 'tylenhanchuyen', 'tylenhan', 'tilenhanchuyen'));
+                            let rawHT = getFuzzyValue(row, 'tỷ lệ hoàn thành', 'tỉ lệ hoàn thành', 'tỷ lệ đáp ứng', 'tỉ lệ đáp ứng', 'tylehoanthanh', 'tyledapung');
+                            let tyLeHoanThanh = (rawHT !== undefined && rawHT !== "") ? parseNumber(rawHT) : 0;
+                            let rawHuy = getFuzzyValue(row, 'tỷ lệ hủy chuyến', 'tỉ lệ huỷ chuyến', 'tỷ lệ huỷ', 'tỉ lệ hủy', 'tỷ lệ hủy đơn', 'tỉ lệ huỷ đơn', 'tylehuychuyen', 'tylehuy');
 
                             if (tyLeNhan > 0 && tyLeNhan <= 1) tyLeNhan = Math.round(tyLeNhan * 100);
                             if (tyLeHoanThanh > 0 && tyLeHoanThanh <= 1) tyLeHoanThanh = Math.round(tyLeHoanThanh * 100);
@@ -626,6 +637,10 @@
                                 tyLeHuy = Math.max(0, 100 - tyLeHoanThanh);
                             }
 
+                            if (tyLeHoanThanh === 0 && rawHuy !== undefined && rawHuy !== "" && (dSo > 0 || congChinh >= 1)) {
+                                tyLeHoanThanh = Math.max(0, 100 - tyLeHuy);
+                            }
+
                             let hasCong = (congChinh >= 1) ? 1 : 0;
                             let maCong = String(maCongRaw || "").toUpperCase().trim();
 
@@ -633,7 +648,7 @@
 
                             recordsByDate[shortDate].push({
                                 ma: String(maTX).trim(), 
-                                ten: tenTX,
+                                ten: tenTX || `Tài xế ${maTX}`,
                                 doanhSo: dSo,
                                 maCong: maCong,
                                 hasCong: hasCong,
@@ -641,6 +656,7 @@
                                 tyLeHoanThanh: tyLeHoanThanh,
                                 tyLeHuy: tyLeHuy
                             });
+                            totalRowsReadOverall++;
                         });
 
                         for (let dateKey in recordsByDate) {
@@ -654,9 +670,13 @@
 
                     filesProcessedCount++;
                     if (filesProcessedCount === totalFiles) {
-                        let isSaved = StorageHelper.save('DataDoiXe_ChamCongSAP_Final_V20', savedFiles); 
-                        if (isSaved) {
-                            alert("Tải dữ liệu chấm công thành công!");
+                        if (totalRowsReadOverall === 0) {
+                            alert("⚠️ CẢNH BÁO: Không tìm thấy dữ liệu chấm công hợp lệ trong file đã chọn! Vui lòng kiểm tra lại file.");
+                        } else {
+                            let isSaved = StorageHelper.save('DataDoiXe_ChamCongSAP_Final_V20', savedFiles); 
+                            if (isSaved) {
+                                alert(`Tải dữ liệu chấm công thành công (${totalRowsReadOverall} dòng)!`);
+                            }
                         }
                         input.value = ""; 
                         init(); 
