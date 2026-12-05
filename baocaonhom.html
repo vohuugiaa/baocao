@@ -532,9 +532,9 @@
                     
                     let count = 0;
                     jsonData.forEach(row => {
-                        let maSAP = getFuzzyValue(row, 'mã nv (sap id)', 'mã nv', 'mã sap', 'sap id', 'sap', 'mã tài xế', 'mã nhân viên');
-                        let to = getFuzzyValue(row, 'tổ (team)', 'tổ', 'to (team)', 'to'); 
-                        let doi = getFuzzyValue(row, 'đội xe (group)', 'đội xe', 'đội', 'doi xe', 'doi');
+                        let maSAP = getFuzzyValue(row, 'mã sap', 'sap', 'mã tài xế', 'mã nhân viên', 'mã nv');
+                        let to = getFuzzyValue(row, 'tổ', 'to'); 
+                        let doi = getFuzzyValue(row, 'đội', 'doi');
                         
                         if (maSAP) {
                             let teamName = "Chưa phân tổ";
@@ -548,7 +548,7 @@
                     });
 
                     if (count === 0) {
-                        alert("LỖI: Không tìm thấy cột 'Mã NV (SAP ID)' / 'Mã SAP' hoặc cột 'Tổ (Team)' / 'Tổ' trong file này!");
+                        alert("LỖI: Không tìm thấy cột 'Mã SAP' hoặc cột 'Tổ' trong file này!");
                     } else {
                         StorageHelper.save('DataDoiXe_MapToSAP_Final', driverTeamMap);
                         alert(`Đã cập nhật Tổ cho ${count} tài xế thành công!`);
@@ -594,27 +594,25 @@
                         let recordsByDate = {}; 
                         let fallbackDate = formatShortDate(new Date()); 
                         
-                        let firstRowDate = getFuzzyValue(jsonData[0] || {}, 'ngày chấm công', 'ngày phân công', 'ngày', 'date', 'ngay');
+                        let firstRowDate = getFuzzyValue(jsonData[0] || {}, 'ngày phân công', 'ngày', 'date', 'ngay');
                         if (firstRowDate) fallbackDate = formatShortDate(firstRowDate);
 
                         jsonData.forEach(row => {
-                            let rawDate = getFuzzyValue(row, 'ngày chấm công', 'ngày phân công', 'ngày', 'date', 'ngay') || fallbackDate;
+                            let rawDate = getFuzzyValue(row, 'ngày phân công', 'ngày', 'date', 'ngay') || fallbackDate;
                             let shortDate = formatShortDate(rawDate);
                             
-                            let maTX = getFuzzyValue(row, 'mã nv (sap id)', 'mã nv', 'mã sap', 'sap id', 'sap', 'mã tài xế', 'mã nhân viên', 'mataixe', 'masap', 'manv');
+                            let maTX = getFuzzyValue(row, 'mã sap', 'mã tài xế', 'mã nhân viên', 'mã nv', 'sap', 'mataixe', 'masap', 'manv');
                             if (!maTX || String(maTX).trim() === "undefined" || String(maTX).trim() === "") return;
 
-                            let tenTX = getFuzzyValue(row, 'họ và tên', 'họ và tên tài xế', 'tên tài xế', 'họ tên', 'tentaixe', 'hoten');
+                            let tenTX = getFuzzyValue(row, 'tên tài xế', 'họ & tên', 'họ và tên', 'họ tên', 'tentaixe', 'hoten');
+                            let dSo = parseNumber(getFuzzyValue(row, 'doanh số', 'doanh thu', 'tổng giá trị cuốc xe', 'doanhso', 'doanhthu'));
                             
-                            // Lấy chính xác cột Doanh Thu (VNĐ) theo yêu cầu người dùng
-                            let dSo = parseNumber(getFuzzyValue(row, 'doanh thu (vnđ)', 'doanh thu (vnd)', 'doanh thu', 'doanh số', 'doanhthu', 'doanhso', 'tổng giá trị cuốc xe'));
-                            
-                            let maCongRaw = getFuzzyValue(row, 'mã công hệ thống', 'hệ thống chấm công', 'vận hành chấm công', 'tên chấm công', 'mã công', 'chấm công', 'macong');
-                            let congChinh = parseNumber(getFuzzyValue(row, 'số công ca', 'công ca', 'công chính', 'số công chuẩn', 'congchinh', 'socongchuan', 'công vận hành'));
-                            let tyLeNhan = parseNumber(getFuzzyValue(row, 'tỉ lệ nhận (%)', 'tỷ lệ nhận (%)', 'tỉ lệ nhận', 'tỷ lệ nhận', 'tỷ lệ nhận chuyến', 'tỉ lệ nhận chuyến', 'tylenhanchuyen', 'tylenhan', 'tilenhanchuyen'));
-                            let rawHT = getFuzzyValue(row, 'tỉ lệ hoàn thành (%)', 'tỷ lệ hoàn thành (%)', 'tỷ lệ hoàn thành', 'tỉ lệ hoàn thành', 'tỷ lệ đáp ứng', 'tỉ lệ đáp ứng', 'tylehoanthanh', 'tyledapung');
+                            let maCongRaw = getFuzzyValue(row, 'hệ thống chấm công', 'vận hành chấm công', 'tên chấm công', 'mã công', 'chấm công', 'macong');
+                            let congChinh = parseNumber(getFuzzyValue(row, 'công chính', 'số công chuẩn', 'congchinh', 'socongchuan'));
+                            let tyLeNhan = parseNumber(getFuzzyValue(row, 'tỷ lệ nhận chuyến', 'tỉ lệ nhận chuyến', 'tỷ lệ nhận', 'tỉ lệ nhận', 'tylenhanchuyen', 'tylenhan', 'tilenhanchuyen'));
+                            let rawHT = getFuzzyValue(row, 'tỷ lệ hoàn thành', 'tỉ lệ hoàn thành', 'tỷ lệ đáp ứng', 'tỉ lệ đáp ứng', 'tylehoanthanh', 'tyledapung');
                             let tyLeHoanThanh = (rawHT !== undefined && rawHT !== "") ? parseNumber(rawHT) : 0;
-                            let rawHuy = getFuzzyValue(row, 'tỉ lệ huỷ (%)', 'tỷ lệ hủy (%)', 'tỉ lệ hủy (%)', 'tỷ lệ hủy chuyến', 'tỉ lệ huỷ chuyến', 'tỷ lệ huỷ', 'tỉ lệ hủy', 'tỷ lệ hủy đơn', 'tỉ lệ huỷ đơn', 'tylehuychuyen', 'tylehuy');
+                            let rawHuy = getFuzzyValue(row, 'tỷ lệ hủy chuyến', 'tỉ lệ huỷ chuyến', 'tỷ lệ huỷ', 'tỉ lệ hủy', 'tỷ lệ hủy đơn', 'tỉ lệ huỷ đơn', 'tylehuychuyen', 'tylehuy');
 
                             if (tyLeNhan > 0 && tyLeNhan <= 1) tyLeNhan = Math.round(tyLeNhan * 100);
                             if (tyLeHoanThanh > 0 && tyLeHoanThanh <= 1) tyLeHoanThanh = Math.round(tyLeHoanThanh * 100);
