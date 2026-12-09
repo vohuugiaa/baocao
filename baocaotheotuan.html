@@ -239,12 +239,17 @@
         function normalizeStr(str) {
             if (str === undefined || str === null) return "";
             return String(str)
+                .replace(/đ/g, "d").replace(/Đ/g, "D")
                 .normalize("NFD")
                 .replace(/[\u0300-\u036f]/g, "")
                 .toLowerCase()
                 .replace(/&/g, "va")
                 .replace(/[^a-z0-9]/g, "")
                 .replace(/y/g, "i");
+        }
+
+        function isNonEmptyVal(val) {
+            return val !== undefined && val !== null && String(val).trim() !== "";
         }
 
         function getFuzzyValue(row, ...possibleKeys) {
@@ -254,22 +259,101 @@
             
             for (let pk of possibleKeys) {
                 let target = normalizeStr(pk);
+                if (!target) continue;
+                let idx = normKeys.findIndex(k => k === target);
+                if (idx !== -1 && isNonEmptyVal(row[keys[idx]])) return row[keys[idx]];
+            }
+
+            for (let pk of possibleKeys) {
+                let target = normalizeStr(pk);
+                if (!target) continue;
                 let idx = normKeys.findIndex(k => k === target);
                 if (idx !== -1) return row[keys[idx]];
             }
             
             for (let pk of possibleKeys) {
                 let target = normalizeStr(pk);
+                if (target.length < 4) continue;
+                let idx = normKeys.findIndex(k => k.includes(target));
+                if (idx !== -1 && isNonEmptyVal(row[keys[idx]])) return row[keys[idx]];
+            }
+
+            for (let pk of possibleKeys) {
+                let target = normalizeStr(pk);
+                if (target.length < 4) continue;
                 let idx = normKeys.findIndex(k => k.includes(target));
                 if (idx !== -1) return row[keys[idx]];
             }
             return undefined;
         }
 
+        function getFirstNonEmptyValue(row, ...possibleKeys) {
+            if (!row) return undefined;
+            let keys = Object.keys(row);
+            let normKeys = keys.map(normalizeStr);
+
+            for (let pk of possibleKeys) {
+                let target = normalizeStr(pk);
+                if (!target) continue;
+                let idx = normKeys.findIndex(k => k === target);
+                if (idx !== -1 && isNonEmptyVal(row[keys[idx]])) return row[keys[idx]];
+            }
+
+            for (let pk of possibleKeys) {
+                let target = normalizeStr(pk);
+                if (target.length < 4) continue;
+                let idx = normKeys.findIndex(k => k.includes(target));
+                if (idx !== -1 && isNonEmptyVal(row[keys[idx]])) return row[keys[idx]];
+            }
+            return undefined;
+        }
+
+        function readSheetRowsSmart(workbook) {
+            const sheet = workbook.Sheets[workbook.SheetNames[0]];
+            const rawMatrix = XLSX.utils.sheet_to_json(sheet, {header: 1, defval: ""});
+            const headerHints = ['masap', 'manv', 'manvsapid', 'mataixe', 'ngayphancong', 'ngaychamcong', 'doanhso', 'doanhthu', 'doanhthuvnd', 'to', 'toteam', 'doi', 'doixegroup'];
+            let bestRowIdx = 0;
+            let bestScore = -1;
+            const maxScan = Math.min(rawMatrix.length, 15);
+            for (let r = 0; r < maxScan; r++) {
+                let rowArr = rawMatrix[r];
+                if (!Array.isArray(rowArr)) continue;
+                let score = 0;
+                for (let cell of rowArr) {
+                    let norm = normalizeStr(cell);
+                    if (norm && headerHints.includes(norm)) score++;
+                }
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestRowIdx = r;
+                }
+            }
+            return XLSX.utils.sheet_to_json(sheet, {defval: "", range: bestRowIdx});
+        }
+
         function parseNumber(val) {
             if (val === undefined || val === null || val === '') return 0;
             if (typeof val === 'number') return val;
-            let str = String(val).replace(/,/g, '').trim(); 
+            let str = String(val).trim().replace(/[đ₫%\s]/g, '');
+            if (str.includes(',') && str.includes('.')) {
+                if (str.lastIndexOf(',') > str.lastIndexOf('.')) {
+                    str = str.replace(/\./g, '').replace(',', '.');
+                } else {
+                    str = str.replace(/,/g, '');
+                }
+            } else if (str.includes(',')) {
+                let parts = str.split(',');
+                if (parts[parts.length - 1].length === 3 && parts.length >= 2) {
+                    str = str.replace(/,/g, '');
+                } else {
+                    str = str.replace(',', '.');
+                }
+            } else if (str.includes('.')) {
+                let parts = str.split('.');
+                if (parts[parts.length - 1].length === 3 && parts.length >= 2 && !str.startsWith('0.')) {
+                    str = str.replace(/\./g, '');
+                }
+            }
             let num = parseFloat(str);
             return isNaN(num) ? 0 : num;
         }
@@ -540,13 +624,13 @@
                 try {
                     const data = new Uint8Array(e.target.result);
                     const workbook = XLSX.read(data, {type: 'array'});
-                    const jsonData = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], {defval: ""});
+                    const jsonData = readSheetRowsSmart(workbook);
                     
                     let count = 0;
                     jsonData.forEach(row => {
-                        let maSAP = getFuzzyValue(row, 'mã sap', 'sap', 'mã tài xế', 'mã nhân viên', 'mã nv');
-                        let to = getFuzzyValue(row, 'tổ', 'to'); 
-                        let doi = getFuzzyValue(row, 'đội', 'doi');
+                        let maSAP = getFirstNonEmptyValue(row, 'mã nv (sap id)', 'mã sap', 'sap id', 'sap', 'mã nhân viên', 'mã nv', 'mã tài xế', 'masap', 'manv', 'mataixe');
+                        let to = getFuzzyValue(row, 'tổ (team)', 'tổ', 'to (team)', 'tên tổ', 'team', 'to'); 
+                        let doi = getFuzzyValue(row, 'đội xe (group)', 'đội xe', 'đội', 'doixe', 'group', 'doi');
                         
                         if (maSAP) {
                             let teamName = "Chưa phân tổ";
@@ -560,7 +644,7 @@
                     });
 
                     if (count === 0) {
-                        alert("LỖI: Không tìm thấy cột 'Mã SAP' hoặc cột 'Tổ' trong file này!");
+                        alert("LỖI: Không tìm thấy cột 'Mã SAP' / 'Mã NV (SAP ID)' hoặc cột 'Tổ' / 'Tổ (Team)' trong file này!");
                     } else {
                         StorageHelper.save('DataDoiXe_MapToSAP_Final', driverTeamMap);
                         alert(`Đã cập nhật Tổ cho ${count} tài xế thành công!`);
@@ -601,30 +685,30 @@
                     try {
                         const data = new Uint8Array(e.target.result);
                         const workbook = XLSX.read(data, {type: 'array'});
-                        const jsonData = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], {defval: ""});
+                        const jsonData = readSheetRowsSmart(workbook);
                         
                         let recordsByDate = {}; 
                         let fallbackDate = formatShortDate(new Date()); 
                         
-                        let firstRowDate = getFuzzyValue(jsonData[0] || {}, 'ngày phân công', 'ngày', 'date', 'ngay');
+                        let firstRowDate = getFirstNonEmptyValue(jsonData[0] || {}, 'ngày chấm công', 'ngày phân công', 'ngày', 'date', 'ngay');
                         if (firstRowDate) fallbackDate = formatShortDate(firstRowDate);
 
                         jsonData.forEach(row => {
-                            let rawDate = getFuzzyValue(row, 'ngày phân công', 'ngày', 'date', 'ngay') || fallbackDate;
+                            let rawDate = getFirstNonEmptyValue(row, 'ngày chấm công', 'ngày phân công', 'ngày', 'date', 'ngay') || fallbackDate;
                             let shortDate = formatShortDate(rawDate);
                             
-                            let maTX = getFuzzyValue(row, 'mã sap', 'mã tài xế', 'mã nhân viên', 'mã nv', 'sap', 'mataixe', 'masap', 'manv');
+                            let maTX = getFirstNonEmptyValue(row, 'mã nv (sap id)', 'mã sap', 'sap id', 'mã nhân viên', 'mã nv', 'mã tài xế', 'sap', 'mataixe', 'masap', 'manv');
                             if (!maTX || String(maTX).trim() === "undefined" || String(maTX).trim() === "") return;
 
-                            let tenTX = getFuzzyValue(row, 'tên tài xế', 'họ & tên', 'họ và tên', 'họ tên', 'tentaixe', 'hoten');
-                            let dSo = parseNumber(getFuzzyValue(row, 'doanh số', 'doanh thu', 'tổng giá trị cuốc xe', 'doanhso', 'doanhthu'));
+                            let tenTX = getFirstNonEmptyValue(row, 'họ và tên', 'họ & tên', 'họ và tên tài xế', 'tên tài xế', 'họ tên', 'tentaixe', 'hoten');
+                            let dSo = parseNumber(getFirstNonEmptyValue(row, 'doanh thu (vnđ)', 'doanh thu (vnd)', 'doanh số', 'doanh thu', 'doanhso', 'doanhthu', 'tổng giá trị cuốc xe'));
                             
-                            let maCongRaw = getFuzzyValue(row, 'hệ thống chấm công', 'vận hành chấm công', 'tên chấm công', 'mã công', 'chấm công', 'macong');
-                            let congChinh = parseNumber(getFuzzyValue(row, 'công chính', 'số công chuẩn', 'congchinh', 'socongchuan'));
-                            let tyLeNhan = parseNumber(getFuzzyValue(row, 'tỷ lệ nhận chuyến', 'tỉ lệ nhận chuyến', 'tỷ lệ nhận', 'tỉ lệ nhận', 'tylenhanchuyen', 'tylenhan', 'tilenhanchuyen'));
-                            let rawHT = getFuzzyValue(row, 'tỷ lệ hoàn thành', 'tỉ lệ hoàn thành', 'tỷ lệ đáp ứng', 'tỉ lệ đáp ứng', 'tylehoanthanh', 'tyledapung');
+                            let maCongRaw = getFirstNonEmptyValue(row, 'mã công hệ thống', 'hệ thống chấm công', 'mã công', 'macong', 'vận hành chấm công', 'tên chấm công', 'chấm công');
+                            let congChinh = parseNumber(getFirstNonEmptyValue(row, 'công chính', 'số công ca', 'công ca', 'số công chuẩn', 'congchinh', 'socongca', 'socongchuan', 'công vận hành'));
+                            let tyLeNhan = parseNumber(getFirstNonEmptyValue(row, 'tỉ lệ nhận (%)', 'tỷ lệ nhận (%)', 'tỉ lệ nhận chuyến', 'tỷ lệ nhận chuyến', 'tỉ lệ nhận', 'tỷ lệ nhận', 'tylenhanchuyen', 'tylenhan', 'tilenhanchuyen'));
+                            let rawHT = getFirstNonEmptyValue(row, 'tỉ lệ hoàn thành (%)', 'tỷ lệ hoàn thành (%)', 'tỉ lệ hoàn thành', 'tỷ lệ hoàn thành', 'tỉ lệ đáp ứng', 'tỷ lệ đáp ứng', 'tylehoanthanh', 'tyledapung');
                             let tyLeHoanThanh = (rawHT !== undefined && rawHT !== "") ? parseNumber(rawHT) : 0;
-                            let rawHuy = getFuzzyValue(row, 'tỷ lệ hủy chuyến', 'tỉ lệ huỷ chuyến', 'tỷ lệ huỷ', 'tỉ lệ hủy', 'tỷ lệ hủy đơn', 'tỉ lệ huỷ đơn', 'tylehuychuyen', 'tylehuy');
+                            let rawHuy = getFirstNonEmptyValue(row, 'tỉ lệ huỷ (%)', 'tỷ lệ hủy (%)', 'tỉ lệ huỷ chuyến', 'tỷ lệ hủy chuyến', 'tỉ lệ huỷ đơn', 'tỷ lệ hủy đơn', 'tỉ lệ huỷ', 'tỷ lệ hủy', 'tylehuychuyen', 'tylehuy');
 
                             if (tyLeNhan > 0 && tyLeNhan <= 1) tyLeNhan = Math.round(tyLeNhan * 100);
                             if (tyLeHoanThanh > 0 && tyLeHoanThanh <= 1) tyLeHoanThanh = Math.round(tyLeHoanThanh * 100);
